@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$(readlink -f "$0")")"
+export PYTHONNOUSERSITE=1
+case "${1-}" in
+  --demo) exec /usr/bin/python3 desktop/demo.py ;;
+  --storage) exec /usr/bin/python3 desktop/storage.py ;;
+  --doctor) exec /usr/bin/python3 desktop/doctor.py ;;
+  "") exec /usr/bin/python3 desktop/ui.py ;;
+  *) echo "Usage: ./airmate [--demo|--doctor|--storage]" >&2; exit 2 ;;
+esac

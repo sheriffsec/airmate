@@ -1,0 +1,42 @@
+name: Desktop
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - name: Windows setup, offline demo and unit tests
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          python -m venv .venv || exit /b 1
+          call Setup.cmd || exit /b 1
+          call Airmate.cmd --demo || exit /b 1
+          .venv\Scripts\python.exe -m unittest discover -s tests || exit /b 1
+          set PYTHONPATH=desktop
+          .venv\Scripts\python.exe tests\windows_smoke.py || exit /b 1
+          python tools\package.py windows
+      - name: Linux setup, offline demo and virtual display
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-gtk-3.0 libpipewire-0.3-dev libclang-dev xvfb xauth
+          python -m venv .venv
+          ./setup --no-menu
+          .venv/bin/python -m unittest discover -s tests
+          PYTHONPATH=desktop xvfb-run -a /usr/bin/python3 tests/gtk_smoke.py
+          FREEFALL_LOW_MEMORY=0 .venv/bin/python tests/desktop_e2e.py
+          FREEFALL_LOW_MEMORY=1 .venv/bin/python tests/desktop_e2e.py
+          python tools/package.py linux

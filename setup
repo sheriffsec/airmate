@@ -1,0 +1,52 @@
+#!/bin/sh
+# Run from a Linux source checkout. All packages go into the project.
+set -eu
+cd "$(dirname "$(readlink -f "$0")")"
+voice=0
+menu=1
+for arg in "$@"; do
+  case "$arg" in
+    --voice) voice=1 ;;
+    --no-menu) menu=0 ;;
+    --menu-only) exec /usr/bin/python3 desktop/menu.py ;;
+    *) echo "Usage: ./setup [--voice] [--no-menu] or ./setup --menu-only" >&2; exit 2 ;;
+  esac
+done
+/usr/bin/python3 -c 'import gi; gi.require_version("Gtk","4.0"); from gi.repository import Gtk' || {
+  echo "Install GTK 4 and PyGObject for the system Python first. See README.md." >&2
+  exit 1
+}
+extra=.
+if [ "$voice" = 1 ]; then extra='.[local-stt]'; fi
+export UV_HTTP_TIMEOUT=600
+if command -v uv >/dev/null; then
+  if [ ! -x .venv/bin/python ]; then uv venv --relocatable --python 3.13 .venv; fi
+  uv pip install --python .venv/bin/python -e "$extra"
+else
+  if [ ! -x .venv/bin/python ]; then "${PYTHON:-python3}" -m venv .venv; fi
+  .venv/bin/python -m pip install -e "$extra"
+fi
+if [ "$voice" = 1 ]; then
+  .venv/bin/python -c 'from freefall.audio.local_speech import runtime_available; assert runtime_available(), "Dictation needs Python 3.12 or 3.13. See README.md."'
+  export FREEFALL_MODELS_DIR="${FREEFALL_MODELS_DIR:-$PWD/.models}"
+  .venv/bin/python -m freefall speech-model install whisper:small
+fi
+if [ -f clients/Cargo.toml ]; then
+  set --
+  if pkg-config --exists libpipewire-0.3; then
+    set -- --pipewire
+  elif [ -n "${WAYLAND_DISPLAY:-}" ] || [ "${XDG_SESSION_TYPE:-}" = wayland ]; then
+    echo "Missing libpipewire-0.3 development files. See README.md for Wayland setup." >&2
+    exit 1
+  else
+    echo "Building for X11 only. Install PipeWire development files to enable Wayland."
+  fi
+  .venv/bin/python desktop/build.py "$@"
+elif [ ! -x dist/desktop-session ]; then
+  echo "Missing the native helper. Extract the complete Airmate archive." >&2
+  exit 1
+fi
+./airmate --demo
+./airmate --storage
+if [ "$menu" = 1 ]; then /usr/bin/python3 desktop/menu.py; fi
+echo "Ready. Start Airmate with ./airmate"
