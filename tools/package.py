@@ -36,6 +36,7 @@ def package(target):
             for path in files:
                 src = ROOT / path
                 info = bundle.gettarinfo(str(src), arcname="airmate/" + path)
+                info.mode = 0o755 if path in launchers or path == binary else 0o644
                 info.uid = info.gid = 0
                 info.uname = info.gname = ""
                 with src.open("rb") as data:

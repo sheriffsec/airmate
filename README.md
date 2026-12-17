@@ -36,7 +36,9 @@ sudo apt install python3-venv python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-
 ./airmate
 ```
 
-Setup installs a per-user application menu entry. Search for **Airmate** in GNOME. Run `./setup --menu-only` to refresh the shortcut after moving the checkout. Re-run setup if you moved an existing Python environment. Use `./setup --no-menu` for an isolated test.
+Run setup once. After that, search for **Airmate** in GNOME or type `airmate` in any terminal. The command is installed under `~/.local/bin`. If your shell does not include this directory on PATH, use `~/.local/bin/airmate`. Setup preserves any unrelated command of the same name.
+
+Keep the installation folder accessible. If you move it, update the Python environment and run `./setup --menu-only` to refresh the shortcuts. Use `./setup --no-menu` for an isolated test without shortcuts.
 
 ### Desktop support
 
@@ -54,7 +56,7 @@ Target systems are x64 Windows 10 version 1903 or newer and Windows 11 with an i
 
 1. Install 64-bit Python 3.13 or 3.12 with the Python launcher and Tcl/Tk.
 2. Extract the complete Windows ZIP. The ZIP includes the compiled helper. When building from a Git checkout also install stable Rust for MSVC and Visual Studio Build Tools with Desktop development with C++.
-3. Open **Setup.cmd**, then **Airmate.cmd**. For a command-line test, run `Airmate.cmd --demo`.
+3. Run **Setup.cmd** once. Then open **Airmate** from the Start menu or run `.\Airmate.cmd` in PowerShell from the installation folder. For a command-line test, run `.\Airmate.cmd --demo`.
 
 Use a normal Windows account. Avoid elevated apps and UAC screens. Windows may block capture, input or the emergency shortcut there. The local archives are unsigned.
 

@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from PIL import Image
 
@@ -16,12 +16,42 @@ from storage import sizes
 from companion import FRAMES, SPRITES, STATES, expression
 from freefall.providers.windows_codex import safe_acl
 from worker import Guide
+from menu import APP_ID, install, install_windows
 from freefall.commands import parse_line
 from freefall.platforms import local_platform
 from freefall.types import Frame
 
 
 class DesktopTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux launcher")
+    def test_shortcuts_and_existing_command(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, HOME=tmp, XDG_DATA_HOME=tmp), patch("builtins.print"):
+            root = Path(tmp)
+            command = root / ".local/bin/airmate"
+            with patch("menu.ROOT", root / "My Apps"):
+                install()
+                install()
+                self.assertEqual(command.readlink(), root / "My Apps/airmate")
+                entry = root / "applications" / (APP_ID + ".desktop")
+                self.assertIn(f'Exec="{root}/My Apps/airmate"', entry.read_text())
+                command.unlink()
+                command.write_text("another program")
+                install()
+                self.assertEqual(command.read_text(), "another program")
+
+    def test_windows_menu_points_to_desktop(self):
+        client, api = MagicMock(), MagicMock()
+        programs = Path("Home with spaces") / "Programs"
+        api.shell.SHGetFolderPath.return_value = str(programs)
+        root = Path("Apps") / "Air Mate"
+        with patch.dict(sys.modules, {"win32com.client": client, "win32com.shell": api}), patch("menu.ROOT", root), patch("builtins.print"):
+            install_windows()
+        create = client.Dispatch.return_value.CreateShortcut
+        create.assert_called_once_with(str(programs / "Airmate.lnk"))
+        self.assertEqual(create.return_value.TargetPath, str(root / ".venv/Scripts/pythonw.exe"))
+        self.assertEqual(create.return_value.Arguments, f'"{root / "desktop/windows_ui.py"}"')
+        create.return_value.Save.assert_called_once_with()
+
     def test_local_platform(self):
         self.assertEqual(local_platform(), "windows" if sys.platform == "win32" else "linux")
 

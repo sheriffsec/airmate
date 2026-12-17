@@ -19,3 +19,30 @@ dist/
 .cache/
 *.part
 *.wav
+
+# Local coding tools, instructions and session notes
+.agents/
+.codex/
+.claude/
+.cursor/
+.continue/
+.gemini/
+.windsurf/
+.opencode/
+.aider*
+.cursorrules
+.windsurfrules
+.mcp.json
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+.github/copilot-instructions.md
+.github/agents/
+.github/instructions/
+
+# Private machine state
+auth.json
+credentials.json
+*.key
+*.pem
+*.sqlite-*

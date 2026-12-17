@@ -26,6 +26,8 @@ if not exist clients\Cargo.toml goto check
 if not exist dist\desktop-session.exe goto fail
 "%PY%" desktop\demo.py || goto fail
 "%PY%" desktop\storage.py
+"%PY%" desktop\menu.py
+if errorlevel 1 echo Start menu shortcut unavailable. You can still use Airmate.cmd.
 echo Airmate is ready. Launch Airmate.cmd.
 exit /b 0
 :usage
