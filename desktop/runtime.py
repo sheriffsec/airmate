@@ -78,9 +78,9 @@ def request(provider, mode, text, target=""):
     if not text.strip() or len(text.encode()) > 8192:
         raise ValueError("Enter a request of up to 8192 bytes.")
     if mode == "drive" and target.strip():
-        raise ValueError("Drive needs the whole screen. Choose Background to work in one app.")
+        raise ValueError("Drive needs the whole screen. Choose One app to limit control.")
     if mode == "background" and not target.strip():
-        raise ValueError("Enter a running application name for Background.")
+        raise ValueError("Enter the name of the app you want to control.")
     if mode not in MODES or provider == "ollama:":
         raise ValueError("Choose a mode and enter an installed vision model name.")
     return dict(provider=provider, mode=mode, target=target.strip() or None, text=text.strip())

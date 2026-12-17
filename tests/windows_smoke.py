@@ -1,6 +1,13 @@
 """Tk UI smoke test using only the simulated desktop and a declined dialog."""
 
+import os
+import tempfile
 from unittest.mock import patch
+
+temp = tempfile.TemporaryDirectory()
+os.environ["FREEFALL_CODEX_BIN"] = os.path.join(temp.name, "missing-codex.exe")
+os.environ["XDG_CONFIG_HOME"] = temp.name
+os.environ["APPDATA"] = temp.name
 
 from windows_ui import Window, messagebox
 
@@ -31,9 +38,27 @@ def verify():
     window.destroy()
 
 
-window.after(100, window.go.invoke)
-window.after(300, verify)
+def start():
+    page = window.setup_page
+    if page.state == "checking":
+        window.after(100, start)
+        return
+    assert page.state == "missing"
+    assert not window.companion.window.winfo_ismapped()
+    page.demo.invoke()
+    page.position.current(2)
+    page.save.invoke()
+    assert window.preferences["position"] == 2
+    window.preferences_button.invoke()
+    window.setup_page.demo.invoke()
+    assert window.setup_page.position.current() == 2
+    window.setup_page.save.invoke()
+    window.go.invoke()
+    window.after(300, verify)
+
+
+window.after(100, start)
 window.after(16000, window.destroy)
 window.mainloop()
 assert passed
-print("Tk demo and consent cancellation passed")
+print("Tk setup, preferences, demo and consent cancellation passed")

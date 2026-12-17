@@ -49,4 +49,4 @@ fi
 ./airmate --demo
 ./airmate --storage
 if [ "$menu" = 1 ]; then /usr/bin/python3 desktop/menu.py; fi
-echo "Ready. Start Airmate with ./airmate"
+echo "Open Airmate to choose an account and startup options. Run ./airmate"

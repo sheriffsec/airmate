@@ -10,7 +10,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
 
-from companion import FRAMES, SPRITES, STATES
+from companion import FRAMES, SPRITES, STATES, placement
 
 
 class Overlay(Gtk.Window):
@@ -25,7 +25,9 @@ class Overlay(Gtk.Window):
         self.set_skip_pager_hint(True)
         self.set_app_paintable(True)
         self.set_resizable(False)
-        self.set_size_request(76, 76)
+        self.size = 52
+        self.anchor = 0
+        self.set_size_request(self.size, self.size)
         self.set_type_hint(Gdk.WindowTypeHint.NOTIFICATION)
         self.set_visual(self.get_screen().get_rgba_visual() or self.get_screen().get_system_visual())
         self.connect("realize", lambda widget: widget.get_window().set_pass_through(True))
@@ -33,7 +35,10 @@ class Overlay(Gtk.Window):
         self.display = self.get_display()
         self.display.connect("monitor-added", self.position)
         self.display.connect("monitor-removed", self.position)
+        self.get_screen().connect("monitors-changed", self.position)
+        self.get_screen().connect("size-changed", self.position)
         self.timer = None
+        self.masks = []
         self.frames = []
         self.pending = b""
         GLib.io_add_watch(sys.stdin, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, self.receive)
@@ -43,21 +48,26 @@ class Overlay(Gtk.Window):
         if monitor:
             area = monitor.get_workarea()
             geometry = monitor.get_geometry()
-            inset = 30 if os.getenv("WAYLAND_DISPLAY") and "GNOME" in os.getenv("XDG_CURRENT_DESKTOP", "") else 0
-            self.move(area.x + (area.width - 76) // 2, max(area.y, geometry.y + inset) + 4)
+            top = area.y
+            if top == geometry.y and "GNOME" in os.getenv("XDG_CURRENT_DESKTOP", "").upper():
+                # XWayland can report the whole monitor, including the GNOME panel.
+                top += 32
+            self.move(*placement(area.x, top, area.width, self.size, self.anchor))
 
     def paint(self, _, cr):
         cr.set_operator(cairo.OPERATOR_SOURCE)
         cr.set_source_rgba(0, 0, 0, 0)
         cr.paint()
         if self.frames:
-            cr.scale(76 / 96, 76 / 96)
+            cr.scale(self.size / 96, self.size / 96)
             cr.set_source_surface(self.frames[self.index], 0, 0)
             cr.paint()
         return True
 
     def advance(self):
         self.index = (self.index + 1) % FRAMES
+        if self.masks:
+            self.get_window().shape_combine_region(self.masks[self.index], 0, 0)
         self.queue_draw()
         return True
 
@@ -70,7 +80,11 @@ class Overlay(Gtk.Window):
         if b"\n" not in self.pending:
             return True
         *lines, self.pending = self.pending.split(b"\n")
-        state, eco = lines[-1].decode("ascii").split()
+        state, eco, anchor, small = lines[-1].decode("ascii").split()
+        self.anchor = int(anchor)
+        self.size = 52 if small == "1" else 72
+        self.set_size_request(self.size, self.size)
+        self.resize(self.size, self.size)
         if state not in STATES:
             Gtk.main_quit()
             return False
@@ -78,6 +92,17 @@ class Overlay(Gtk.Window):
         self.index = 0
         self.position()
         self.show_all()
+        # X11 desktops without compositing cannot blend the transparent margins.
+        self.masks = []
+        if not self.get_screen().is_composited():
+            for image in self.frames:
+                scaled = cairo.ImageSurface(cairo.FORMAT_ARGB32, self.size, self.size)
+                context = cairo.Context(scaled)
+                context.scale(self.size / 96, self.size / 96)
+                context.set_source_surface(image, 0, 0)
+                context.paint()
+                self.masks.append(Gdk.cairo_region_create_from_surface(scaled))
+            self.get_window().shape_combine_region(self.masks[0], 0, 0)
         self.queue_draw()
         if self.timer:
             GLib.source_remove(self.timer)

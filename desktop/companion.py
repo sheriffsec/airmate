@@ -24,19 +24,25 @@ def expression(status):
     return "work"
 
 
+def placement(left, top, width, size, position):
+    margin = min(14, max(0, (width - size) // 2))
+    offsets = ((width - size) // 2, margin, width - size - margin)
+    return left + max(0, offsets[position]), top + 6
+
+
 class LinuxCompanion:
     def __init__(self):
         self.proc = None
         self.last = None
 
-    def set(self, state, compact):
+    def set(self, state, compact, position=0, small=True):
         self.close_if_exited()
-        if not state:
+        if not state or position == 3:
             self.close()
             return
         if not os.getenv("DISPLAY"):
             return
-        if state not in STATES or (state, compact) == self.last:
+        if state not in STATES or (state, compact, position, small) == self.last:
             return
         try:
             if self.proc is None:
@@ -47,9 +53,9 @@ class LinuxCompanion:
                     env=dict(os.environ, GDK_BACKEND="x11", NO_AT_BRIDGE="1"),
                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                 )
-            self.proc.stdin.write(f"{state} {int(compact)}\n".encode("ascii"))
+            self.proc.stdin.write(f"{state} {int(compact)} {position} {int(small)}\n".encode("ascii"))
             self.proc.stdin.flush()
-            self.last = (state, compact)
+            self.last = (state, compact, position, small)
         except OSError:
             self.close()
 

@@ -2,6 +2,13 @@
 
 import os
 import subprocess
+import tempfile
+
+temp = tempfile.TemporaryDirectory()
+os.environ["XDG_CONFIG_HOME"] = temp.name
+os.environ["FREEFALL_CODEX_BIN"] = temp.name + "/missing-codex"
+
+from preferences import startup_enabled, read_settings
 
 from ui import App, GLib, Gtk
 
@@ -13,9 +20,26 @@ def test():
     win = app.get_active_window()
     if not win:
         return True
+    page = win.setup_page
+    if page.state == "checking":
+        return True
+    assert page.state == "missing"
+    assert win.companion.proc is None
+    page.demo.emit("clicked")
+    assert not page.startup.get_active()
+    page.startup.set_active(True)
+    page.save.emit("clicked")
+    assert startup_enabled() and read_settings()["position"] == 0
+    win.preferences_button.emit("clicked")
+    page = win.setup_page
+    page.demo.emit("clicked")
+    assert page.startup.get_active()
+    page.startup.set_active(False)
+    page.save.emit("clicked")
+    assert not startup_enabled()
     assert win.mode.get_selected() == 0
     win.go.emit("clicked")
-    GLib.timeout_add(200, verify)
+    GLib.timeout_add(1200, verify)
     return False
 
 
@@ -29,7 +53,11 @@ def verify():
         assert win.companion.proc and win.companion.proc.poll() is None
         assert win.companion.last[0] == "done"
         tree = subprocess.check_output(["xwininfo", "-root", "-tree"], text=True)
-        print(next(line for line in tree.splitlines() if "Airmate companion" in line))
+        line = next((line for line in tree.splitlines() if "Airmate companion" in line), None)
+        if line is None:
+            return True  # XWayland can start after the demo has completed.
+        assert "52x52" in line, line
+        print(line)
         win.show_character.set_active(False)
         assert win.companion.proc is None
     win.provider.set_selected(1)
@@ -39,7 +67,7 @@ def verify():
     assert win.dialog and not win.job
     win.dialog.response(Gtk.ResponseType.CANCEL)
     assert not win.job
-    print("GTK demo and consent cancellation passed on", win.get_display().get_name())
+    print("GTK setup, autostart toggle, demo and consent cancellation passed on", win.get_display().get_name())
     passed = True
     win.close()
     return False

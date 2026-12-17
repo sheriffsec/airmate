@@ -1,6 +1,6 @@
 # Airmate
 
-<img align="right" width="96" height="96" src="desktop/companion.gif" alt="Airmate listens, looks around and waves">
+<img align="right" width="96" height="96" src="desktop/companion.gif" alt="Airmate changes between listening, working, approval and completion">
 
 Airmate is a desktop assistant for Linux and Windows. Ask a question about a window, preview a task, or approve a task that uses your mouse and keyboard. The animated character at the top of your primary screen changes expression as Airmate listens, works, waits for approval and finishes.
 
@@ -8,12 +8,19 @@ This independent project builds on [Freefall](https://github.com/walidboulanouar
 
 ## First run
 
-Start with **Offline demo → Try demo**. It uses a simulated screen, shows a scripted plan, and needs no login. It never acts on your desktop. Installation requires internet access to download Python dependencies unless they are cached.
+After installing Airmate, open it once to finish setup. Installation needs internet access for uncached dependencies.
+
+1. **Account** — Select **Sign in with Codex** and finish in your browser. If you already signed in, choose **Continue with Codex**. You can also choose **Try offline demo** or **Use Ollama**. The demo uses a simulated screen and never controls your apps.
+2. **Desktop** — Choose the companion’s size and position. The default is a small floating wing at the top center. Turn on **Open Airmate when I sign in** if you want the window to open after desktop login. Choose **Finish setup**.
+
+**Settings** lets you revisit both pages. The login option starts disabled. It uses your Linux desktop’s autostart folder or the Windows Startup folder. Keep the installation on a trusted drive available at login. Starting the app leaves the microphone and screen sharing off.
+
+To try a website, select **Control desktop**, type “Open google.com in my browser” and press **Start**. Review the permission prompt. If you prefer instructions, choose **Guide me**.
 
 | Option | What you need |
 | --- | --- |
 | Offline demo | No model, account or key |
-| ChatGPT via Codex | Each person installs the Codex CLI, runs `codex login` and signs in with their own ChatGPT account. This route requires Codex access and uses the account's limits. No separate API key is needed. |
+| ChatGPT via Codex | Each person installs the Codex CLI and uses their own [ChatGPT login](https://developers.openai.com/codex/auth/). If the browser does not open, run `codex login` in a terminal and choose **Check again**. This route requires Codex access and uses the account's limits. No separate API key is needed. |
 | Ollama | A running server on `127.0.0.1:11434` and the exact name of an installed vision model. A local model can work without Codex. Remote models may forward your data. |
 
 Airmate checks executable ownership and permissions before starting Codex. If automatic detection fails, set `FREEFALL_CODEX_BIN` to the absolute path of a trusted executable. On Windows use the native `codex.exe`. Keep credentials out of the repository.
@@ -48,7 +55,7 @@ Keep the installation folder accessible. If you move it, update the Python envir
 | X11 | XTest for input and X11 capture extensions. A compositor improves character transparency. |
 | Other Wayland sessions | Support depends on the compositor's portals. The security model can prevent capture or control. On Wayland without XWayland, the character is unavailable. |
 
-The **Show character** checkbox hides the animation. The character can appear in shared frames, so hide it if it covers part of your task. On GNOME use the app menu if a sandboxed terminal lacks access to your graphical session.
+The **Show character** checkbox temporarily hides the animation. Choose **Hidden** during setup to keep it off across launches. The character can appear in shared frames, so hide it if it covers part of your task. On GNOME use the app menu if a sandboxed terminal lacks access to your graphical session.
 
 ## Windows 10 and 11
 
@@ -62,14 +69,14 @@ Use a normal Windows account. Avoid elevated apps and UAC screens. Windows may b
 
 ## Working safely
 
-Choose a model, type a request and verify the sharing prompt. Try **Guide** with a harmless question such as “Where can I change the zoom level?” before allowing input.
+Choose a model, type a request and verify the sharing prompt. Try **Guide me** with a harmless question such as “Where can I change the zoom level?” before allowing input.
 
 | Mode | What happens |
 | --- | --- |
-| Dry run | A real provider receives screen information and proposes actions. No input is posted. |
-| Guide | Shows instructions and can highlight an area on a snapshot. You perform the actions. |
-| Background | Uses accessibility controls in a named, running application. Requires AT-SPI on Linux or UI Automation on Windows. Some apps expose few controls. |
-| Drive | May click, type and switch apps. Input goes to the focused window. Stay present. |
+| Preview | A real provider receives screen information and proposes actions. No input is posted. |
+| Guide me | Shows instructions and can highlight an area on a snapshot. You perform the actions. |
+| One app | Uses accessibility controls in a named, running application. Requires AT-SPI on Linux or UI Automation on Windows. Some apps expose few controls. |
+| Control desktop | May click, type and switch apps. Input goes to the focused window. Stay present. |
 
 **Stop** ends the request. On X11 and Windows press **Escape twice**. For Wayland control, use the shortcut you confirmed in the portal. Additional approval dialogs default to cancellation and expire after about a minute. Stopping cannot undo completed actions.
 
@@ -94,8 +101,8 @@ PYTHONPATH=desktop xvfb-run -a /usr/bin/python3 tests/gtk_smoke.py
 PYTHONPATH=desktop xvfb-run -a .venv/bin/python tests/windows_smoke.py
 ```
 
-The Linux integration tests use Xvfb and GTK fixtures. They inject a scripted model response and verify the text in a real test field. The GNOME demo and character were also checked in a virtual Wayland session. The Windows executable completed an offline demo under Wine. These checks leave native Windows capture, live GNOME portal control and hosted model quality unverified.
+The Linux integration tests use Xvfb and GTK fixtures. They inject a scripted model response and verify the text in a real test field. The setup wizard, autostart toggle, offline demo and companion placement were checked in a virtual GNOME Wayland session. The Windows executable completed an offline demo under Wine. These checks leave native Windows capture, live GNOME portal control and hosted model quality unverified.
 
-Run `python tools/package.py linux` or `python tools/package.py windows` from the Git checkout after building the corresponding x64 helper into `dist`. The packaging script includes tracked runtime files and the helper. It excludes environments, local models, logs and personal settings. Regenerate the original animation frames with `/usr/bin/python3 tools/draw_companion.py` using PyGObject, Rsvg and Cairo.
+Run `python tools/package.py linux` or `python tools/package.py windows` from the Git checkout after building the corresponding x64 helper into `dist`. The packaging script includes tracked runtime files and the helper. It excludes environments, local models, logs and personal settings. Regenerate the original animation frames with `/usr/bin/python3 tools/draw_companion.py` using PyGObject, Rsvg, Cairo and ImageMagick.
 
 The engine retains the upstream `freefall` module, Rust crate names and `FREEFALL_*` configuration keys. See the [MIT license](LICENSE) for attribution.

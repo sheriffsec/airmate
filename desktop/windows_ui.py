@@ -14,6 +14,8 @@ from PIL import Image, ImageTk
 
 from companion import expression
 from windows_overlay import Overlay
+from windows_setup import Setup
+from preferences import MODE_NAMES, PROVIDERS, read_settings
 from runtime import DEMO, DESCRIPTIONS, MODES, Job, disclosure, environment, low_memory, request, worker
 
 
@@ -26,6 +28,8 @@ class Window(tk.Tk):
         self.protocol("WM_DELETE_WINDOW", self.close_window)
         self.job = self.dialog = self.recording = None
         self.closing = False
+        self.preferences = read_settings()
+        self.setup_page = None
         self.events = queue.Queue()
         self.images = []
         self.eco = tk.BooleanVar(value=low_memory())
@@ -33,24 +37,28 @@ class Window(tk.Tk):
         style = ttk.Style(self)
         style.configure(".", font=("Segoe UI", 10))
         style.configure("TButton", padding=(10, 6))
-        body = ttk.Frame(self, padding=20)
+        self.body = body = ttk.Frame(self, padding=20)
         body.pack(fill="both", expand=True)
         body.columnconfigure(0, weight=1, uniform="half")
         body.columnconfigure(1, weight=1, uniform="half")
         body.rowconfigure(8, weight=1)
         ttk.Label(body, text="Airmate", font=("Segoe UI", 19, "bold")).grid(row=0, column=0, sticky="w")
-        self.clear = ttk.Button(body, text="Clear", command=self.reset)
-        self.clear.grid(row=0, column=1, sticky="e")
-        for col, name in enumerate(("Model", "Mode")):
+        top = ttk.Frame(body)
+        top.grid(row=0, column=1, sticky="e")
+        self.preferences_button = ttk.Button(top, text="Settings", command=self.open_setup)
+        self.preferences_button.pack(side="left")
+        self.clear = ttk.Button(top, text="Clear", command=self.reset)
+        self.clear.pack(side="left", padx=(6, 0))
+        for col, name in enumerate(("Assistant", "What should Airmate do?")):
             ttk.Label(body, text=name).grid(row=1, column=col, sticky="w", pady=(14, 4))
-        self.provider = ttk.Combobox(body, values=("Offline demo", "ChatGPT via Codex", "Ollama"), state="readonly")
-        self.mode = ttk.Combobox(body, values=("Dry run", "Guide", "Background", "Drive"), state="readonly")
+        self.provider = ttk.Combobox(body, values=PROVIDERS, state="readonly")
+        self.mode = ttk.Combobox(body, values=MODE_NAMES, state="readonly")
         for col, box in enumerate((self.provider, self.mode)):
             box.grid(row=2, column=col, sticky="ew", padx=(0, 10) if col == 0 else 0)
             box.current(0)
             box.bind("<<ComboboxSelected>>", self.refresh)
         self.model = self.field(body, 3, "Ollama vision model")
-        self.target = self.field(body, 4, "Private app name")
+        self.target = self.field(body, 4, "Limit sharing to one app")
         self.hint = ttk.Label(body, wraplength=445, justify="left")
         self.hint.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(12, 6))
         self.compact = ttk.Checkbutton(body, text="Low memory", variable=self.eco)
@@ -84,16 +92,51 @@ class Window(tk.Tk):
         self.companion = Overlay(self)
         for var in (self.state_text, self.show_character, self.eco):
             var.trace_add("write", self.animate)
-        self.reset()
+        if self.preferences:
+            self.apply_preferences(self.preferences)
+        else:
+            self.open_setup()
         self.after(50, self.drain)
+
+    def open_setup(self):
+        if self.setup_page or self.job or self.recording:
+            return
+        self.companion.set(None, False)
+        self.body.pack_forget()
+        self.setup_page = Setup(self, self.preferences, self.apply_preferences, self.dismiss_setup)
+        self.setup_page.pack(fill="both", expand=True)
+
+    def dismiss_setup(self):
+        if self.setup_page:
+            self.setup_page.dispose_setup()
+            self.setup_page = None
+        self.body.pack(fill="both", expand=True)
+        self.animate()
+        self.entry.focus_set()
+
+    def apply_preferences(self, values):
+        self.preferences = values
+        self.provider.current(values["provider"])
+        self.mode.current(1 if values["provider"] else 0)
+        self.show_character.set(values["position"] != 3)
+        self.model.delete(0, "end")
+        self.model.insert(0, values["model"])
+        self.reset()
+        self.dismiss_setup()
+
+    def set_character(self, state):
+        if self.setup_page or not self.preferences:
+            return
+        pos = self.preferences["position"]
+        self.companion.set(state, self.eco.get(), 0 if pos == 3 else pos, self.preferences["small"])
 
     def animate(self, *_):
         state = expression(self.state_text.get()) if self.show_character.get() else None
-        self.companion.set(state, self.eco.get())
+        self.set_character(state)
 
     def ask(self, title, text):
         if self.show_character.get():
-            self.companion.set("approve", self.eco.get())
+            self.set_character("approve")
         try:
             return messagebox.askyesno(title, text, default="no", parent=self)
         finally:
@@ -117,7 +160,7 @@ class Window(tk.Tk):
         for field, visible in ((self.model, self.provider.current() == 2), (self.target, not demo and i != 3)):
             field.master.grid() if visible else field.master.grid_remove()
         self.hint.configure(text="Try a scripted plan on a simulated desktop. No account needed." if demo else DESCRIPTIONS[i])
-        for widget in (self.model, self.target, self.compact, self.entry, self.clear):
+        for widget in (self.model, self.target, self.compact, self.entry, self.clear, self.preferences_button):
             widget.configure(state="disabled" if busy else "normal")
         self.provider.configure(state="disabled" if busy else "readonly")
         self.mode.configure(state="disabled" if busy or demo else "readonly")
@@ -141,10 +184,13 @@ class Window(tk.Tk):
         self.images.clear()
         self.entry.delete(0, "end")
         self.state_text.set("Ready")
+        self.add("Press Try demo to see a sample. To open apps or websites, choose ChatGPT or Ollama and select Control desktop."
+                 if self.provider.current() == 0 else
+                 "Type a request or press Dictate. Choose Control desktop if you want Airmate to click or type.")
         self.refresh()
 
     def submit(self, *_):
-        if self.job or self.recording:
+        if self.setup_page or self.job or self.recording:
             return
         provider = (DEMO, "chatgpt:", "ollama:" + self.model.get().strip())[self.provider.current()]
         try:
@@ -277,9 +323,14 @@ class Window(tk.Tk):
 
     def close_window(self):
         self.closing = True
+        if self.setup_page:
+            self.setup_page.dispose_setup()
+            self.setup_page = None
         self.cancel()
 
     def dictate(self):
+        if self.setup_page or self.job:
+            return
         if self.recording:
             self.recording.set()
             self.state_text.set("Transcribing locally…")

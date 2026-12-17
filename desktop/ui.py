@@ -7,18 +7,30 @@ import signal
 import subprocess
 import threading
 
+# Keep the rendering choices local to Airmate. Older system themes can ship
+# GTK 3-only rules in their GTK 4 stylesheet.
+os.environ.setdefault("GSK_RENDERER", "cairo")
 import gi
+from gi.repository import Gio
+
+if "GTK_THEME" not in os.environ:
+    schema = Gio.SettingsSchemaSource.get_default()
+    interface = schema.lookup("org.gnome.desktop.interface", True) if schema else None
+    dark = interface and interface.has_key("color-scheme") and Gio.Settings.new(
+        "org.gnome.desktop.interface"
+    ).get_string("color-scheme") == "prefer-dark"
+    os.environ["GTK_THEME"] = "Adwaita:dark" if dark else "Adwaita"
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
-from gi.repository import Gdk, Gio, GLib, Gtk, Pango
+from gi.repository import Gdk, GLib, Gtk, Pango
 
 from companion import LinuxCompanion, expression
+from linux_setup import Setup
+from preferences import MODE_NAMES, PROVIDERS, read_settings
 from runtime import DEMO, DESCRIPTIONS, MODES, ROOT, Job, disclosure, environment, low_memory, recorder, request, worker
 
 WAYLAND = bool(os.getenv("WAYLAND_DISPLAY")) or os.getenv("XDG_SESSION_TYPE") == "wayland"
-PROVIDERS = ("Offline demo", "ChatGPT via Codex", "Ollama")
-MODE_NAMES = ("Dry run", "Guide", "Background", "Drive")
 
 
 def box(vertical=False, gap=10):
@@ -44,6 +56,8 @@ class Window(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Airmate", default_width=540, default_height=552)
         self.job = self.dialog = self.recording = self.speech = None
+        self.preferences = read_settings()
+        self.setup_page = None
         self.connect("close-request", self.close_window)
         header = Gtk.HeaderBar()
         self.set_titlebar(header)
@@ -51,20 +65,24 @@ class Window(Gtk.ApplicationWindow):
         logo = Gtk.Image.new_from_file(str(ROOT / "desktop/airmate.svg"))
         logo.set_pixel_size(28)
         header.pack_start(logo)
-        header.pack_start(Gtk.Label(label="Wayland" if WAYLAND else "X11", css_classes=["dim-label"]))
+        self.preferences_button = button("Settings", self.open_setup, "flat")
+        header.pack_start(self.preferences_button)
         self.clear = button("Clear", self.reset, "flat")
         header.pack_end(self.clear)
 
         content = box(True, 13)
         content.add_css_class("content")
-        self.set_child(content)
+        self.stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False)
+        self.set_child(self.stack)
+        self.content = content
+        self.stack.add_named(content, "main")
         self.settings = box(True)
         content.append(self.settings)
         choices = box()
         self.settings.append(choices)
         self.provider = Gtk.DropDown.new_from_strings(PROVIDERS)
         self.mode = Gtk.DropDown.new_from_strings(MODE_NAMES)
-        for name, menu in (("Model", self.provider), ("Mode", self.mode)):
+        for name, menu in (("Assistant", self.provider), ("What should Airmate do?", self.mode)):
             field = box(True, 5)
             field.set_hexpand(True)
             field.append(label(name, "caption"))
@@ -74,7 +92,9 @@ class Window(Gtk.ApplicationWindow):
         self.model = Gtk.Entry(placeholder_text="Installed Ollama vision model, e.g. qwen3-vl:8b")
         self.target = Gtk.Entry(placeholder_text="Optional private app name or pid:N")
         self.settings.append(self.model)
-        self.settings.append(self.target)
+        self.private = Gtk.Expander(label="Limit sharing to one app")
+        self.private.set_child(self.target)
+        self.settings.append(self.private)
         self.hint = label("", "dim-label")
         self.settings.append(self.hint)
         self.eco = Gtk.CheckButton(label="Low memory", active=low_memory())
@@ -83,7 +103,7 @@ class Window(Gtk.ApplicationWindow):
         options.append(self.eco)
         self.show_character = Gtk.CheckButton(label="Show character", active=bool(os.getenv("DISPLAY")))
         self.show_character.set_sensitive(bool(os.getenv("DISPLAY")))
-        self.show_character.set_tooltip_text("Top center of the primary display. Requires X11 or XWayland.")
+        self.show_character.set_tooltip_text("Adjust the companion position in Settings. Requires X11 or XWayland.")
         options.append(self.show_character)
         self.settings.append(options)
 
@@ -121,13 +141,50 @@ class Window(Gtk.ApplicationWindow):
         self.status.connect("notify::label", self.animate)
         self.show_character.connect("toggled", self.animate)
         self.eco.connect("toggled", self.animate)
-        self.configure()
-        self.reset()
+        if self.preferences:
+            self.apply_preferences(self.preferences)
+        else:
+            self.open_setup()
+
+    def open_setup(self, *_):
+        if self.setup_page or self.job or self.recording or self.speech:
+            return
+        self.companion.close()
+        self.preferences_button.hide()
+        self.clear.hide()
+        self.setup_page = Setup(self.preferences, self.apply_preferences, self.dismiss_setup)
+        self.stack.add_named(self.setup_page, "setup")
+        self.stack.set_visible_child(self.setup_page)
+
+    def dismiss_setup(self):
+        if self.setup_page:
+            self.setup_page.dispose_setup()
+            self.stack.set_visible_child(self.content)
+            self.stack.remove(self.setup_page)
+            self.setup_page = None
+        self.preferences_button.show()
+        self.clear.show()
         self.animate()
+        self.entry.grab_focus()
+
+    def apply_preferences(self, values):
+        self.preferences = values
+        self.provider.set_selected(values["provider"])
+        self.model.set_text(values["model"])
+        self.mode.set_selected(1 if values["provider"] else 0)
+        self.show_character.set_active(bool(os.getenv("DISPLAY")) and values["position"] != 3)
+        self.reset()
+        self.dismiss_setup()
+
+    def set_character(self, state):
+        if self.setup_page or not self.preferences:
+            return
+        pos = self.preferences["position"]
+        self.companion.set(state, self.eco.get_active(), 0 if pos == 3 else pos, self.preferences["small"])
 
     def animate(self, *_):
         state = expression(self.status.get_text()) if self.show_character.get_active() else None
-        self.companion.set(state, self.eco.get_active())
+        self.set_character(state)
 
     def configure(self, *_):
         demo = self.provider.get_selected() == 0
@@ -136,14 +193,19 @@ class Window(Gtk.ApplicationWindow):
         self.mode.set_sensitive(not demo)
         self.model.set_visible(self.provider.get_selected() == 2)
         selected = self.mode.get_selected()
-        self.target.set_visible(not demo and selected != 3)
-        self.target.set_placeholder_text(("Required" if selected == 2 else "Optional") + " private app name or pid:N")
+        self.private.set_visible(not demo and selected != 3)
+        if selected == 2:
+            self.private.set_expanded(True)
+        self.private.set_label("Choose an app" if selected == 2 else "Limit sharing to one app")
+        self.target.set_placeholder_text(("Required" if selected == 2 else "Optional") + " app name or pid:N")
         self.go.set_label("Try demo" if demo else "Start")
         self.hint.set_text("See a scripted plan on a simulated desktop. No model account needed." if demo else DESCRIPTIONS[selected])
         self.foot.set_text("Screen sharing is off. Dictation runs locally.")
         self.entry.set_placeholder_text("Try a sample request" if demo else "What would you like to do?")
 
     def key(self, _, key, code, modifiers):
+        if self.setup_page:
+            return False
         if key == Gdk.KEY_Escape:
             self.cancel()
             return True
@@ -157,7 +219,9 @@ class Window(Gtk.ApplicationWindow):
             self.log.remove(child)
         self.entry.set_text("")
         self.busy(False, "Ready")
-        self.add("Choose a model and mode, then type or dictate a request. You can review the transcript before you start.", "dim-label")
+        self.add("Press Try demo to see a sample. To open apps or websites, choose ChatGPT or Ollama and select Control desktop."
+                 if self.provider.get_selected() == 0 else
+                 "Type a request or press Dictate. Choose Control desktop if you want Airmate to click or type.", "dim-label")
         self.entry.grab_focus()
 
     def busy(self, active, state, recording=False):
@@ -169,6 +233,7 @@ class Window(Gtk.ApplicationWindow):
             self.stop.grab_focus()
         self.settings.set_sensitive(not active)
         self.clear.set_sensitive(not active)
+        self.preferences_button.set_sensitive(not active)
         self.go.set_visible(not active)
         self.stop.set_visible(active)
         self.entry.set_sensitive(not active)
@@ -204,16 +269,16 @@ class Window(Gtk.ApplicationWindow):
 
         dialog.connect("response", respond)
         if self.show_character.get_active():
-            self.companion.set("approve", self.eco.get_active())
+            self.set_character("approve")
         dialog.present()
 
     def submit(self, *_):
-        if self.job or self.dialog or self.recording or self.speech:
+        if self.setup_page or self.job or self.dialog or self.recording or self.speech:
             return
         provider = (DEMO, "chatgpt:", "ollama:" + self.model.get_text().strip())[self.provider.get_selected()]
         try:
             req = request(provider, MODES[self.mode.get_selected()], self.entry.get_text(),
-                          self.target.get_text() if self.target.get_visible() else "")
+                          self.target.get_text() if self.private.get_visible() and self.private.get_expanded() else "")
         except ValueError as exc:
             self.status.set_text("Check your request")
             self.add(str(exc))
@@ -305,6 +370,8 @@ class Window(Gtk.ApplicationWindow):
             self.status.set_text("Stopped")
 
     def dictate(self, *_):
+        if self.setup_page or self.job or self.speech:
+            return
         if self.recording:
             self.recording.send_signal(signal.SIGINT)
             return
@@ -383,6 +450,8 @@ class Window(Gtk.ApplicationWindow):
             self.busy(False, "Dictation cancelled")
 
     def close_window(self, *_):
+        if self.setup_page:
+            self.setup_page.dispose_setup()
         self.cancel()
         if self.job:
             # Keep the event loop alive until the child has released input.
@@ -403,6 +472,13 @@ class App(Gtk.Application):
             return
         css = Gtk.CssProvider()
         css.load_from_data(b"""
+            .welcome { padding: 16px 34px 22px; }
+            .sky { border-radius: 22px; padding: 12px 8px 18px; color: #0f3560;
+                background-image: linear-gradient(120deg, #d2f6ff, #badaff 60%, #d7dcff); }
+            .headline { font-size: 1.48em; font-weight: 800; }
+            .step { font-weight: 600; opacity: .75; font-size: .94em; }
+            .welcome button { min-height: 32px; border-radius: 12px; }
+            .welcome button.suggested-action { background: #185dd1; color: #fff; font-weight: 700; }
             .content { padding: 18px 22px 16px; }
             .title { font-weight: 700; font-size: 1.04em; }
             .caption { font-weight: 600; font-size: 0.92em; opacity: 0.76; }
@@ -416,7 +492,5 @@ class App(Gtk.Application):
 
 
 if __name__ == "__main__":
-    if low_memory():
-        os.environ.setdefault("GSK_RENDERER", "cairo")
     GLib.set_application_name("Airmate")
     App().run(None)
